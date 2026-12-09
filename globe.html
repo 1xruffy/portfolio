@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Globe — Ervsk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0c0c0c;--text:#ededed;--accent:#8f8cff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);overflow:hidden}
+.back{position:fixed;top:24px;left:28px;display:inline-flex;align-items:center;gap:8px;color:rgba(237,237,237,.72);font:500 13px 'Geist',system-ui,sans-serif;text-decoration:none;transition:color .2s}
+.back:hover{color:var(--text)}
+.back svg{width:15px;height:15px}
+.portfolio-preview{position:fixed;z-index:5;display:flex;align-items:center;gap:11px;width:250px;padding:12px;border:1px solid rgba(255,255,255,.11);border-radius:14px;background:rgba(20,20,24,.96);box-shadow:0 12px 40px rgba(0,0,0,.45);color:var(--text);font:13px 'Geist',system-ui,sans-serif;text-decoration:none;opacity:0;visibility:hidden;transform:translateY(5px);transition:opacity .16s ease,transform .16s ease,visibility .16s}
+.portfolio-preview.visible{opacity:1;visibility:visible;transform:none}
+.portfolio-preview img{width:44px;height:44px;flex:none;border-radius:50%;object-fit:cover;background:#252525}
+.preview-copy{min-width:0}
+.preview-copy strong{display:block;font-size:13px;font-weight:600}
+.preview-copy small{display:block;overflow:hidden;color:rgba(237,237,237,.56);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.preview-action{margin-left:auto;color:#aaa;font-size:11px;white-space:nowrap}
+.panel{position:fixed;z-index:3;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:rgba(16,16,20,.88);box-shadow:0 12px 36px rgba(0,0,0,.24);backdrop-filter:blur(16px);font:12px 'Geist',system-ui,sans-serif}
+.stats-panel{left:24px;bottom:22px;padding:12px 14px;min-width:250px}
+.stats-title{margin-bottom:9px;color:rgba(237,237,237,.48);font-size:9px;letter-spacing:.12em}
+.stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.stat-label{display:block;color:rgba(237,237,237,.48);font-size:9px}
+.stat-value{display:block;margin-top:2px;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.quality-label{margin-top:9px;color:#8f8cff;font-size:10px}
+.node-info{right:24px;bottom:22px;display:flex;align-items:center;gap:10px;min-width:190px;padding:12px}
+.node-info[hidden]{display:none}
+.node-color{width:12px;height:12px;flex:none;border:2px solid rgba(255,255,255,.7);border-radius:50%;box-shadow:0 0 12px currentColor}
+.node-info strong{display:block;font-size:12px}
+.node-info small{display:block;margin-top:2px;color:rgba(237,237,237,.55);font-size:10px}
+#globe{display:block;width:min(82vmin,1600px);height:auto;aspect-ratio:1;touch-action:none;cursor:grab;outline:none}
+#globe:active{cursor:grabbing}
+#globe:focus-visible{outline:1px solid var(--accent);outline-offset:-20px;border-radius:50%}
+@media(max-width:600px){.back{top:18px;left:18px}}
+@media(max-width:600px){
+  .stats-panel{left:10px;bottom:12px;min-width:218px;padding:10px}
+  .stats-grid{gap:9px}
+  .node-info{right:10px;bottom:112px;min-width:165px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}}
+</style>
+</head>
+<body>
+<a class="back" href="index.html">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+  Back to portfolio
+</a>
+<a class="portfolio-preview" id="portfolioPreview" href="index.html">
+  <img alt="">
+  <span class="preview-copy"><strong id="previewName">Ervsk</strong><small id="previewUser">@ervsk</small><small id="previewTagline">Developer</small></span>
+  <span class="preview-action">Portfolio ↗</span>
+</a>
+<canvas id="globe" aria-label="Interactive 3D globe. Drag to rotate, use the mouse wheel to zoom, and click a node to inspect it. Focus the globe and use arrows, plus, minus, space, R, T, N, and S for keyboard controls." tabindex="0"></canvas>
+<aside class="panel stats-panel" aria-label="Globe performance and stats">
+  <div class="stats-title">GLOBE TELEMETRY</div>
+  <div class="stats-grid">
+    <div><span class="stat-label">FPS</span><strong class="stat-value" id="fpsValue">--</strong></div>
+    <div><span class="stat-label">NODES</span><strong class="stat-value" id="nodeCount">920</strong></div>
+    <div><span class="stat-label">LINKS</span><strong class="stat-value" id="linkCount">0</strong></div>
+  </div>
+  <div class="quality-label" id="qualityValue">High resolution</div>
+  <div class="stats-title" id="globeState">Nebula · links on · stars on</div>
+  <div class="stats-title">Drag to rotate · scroll to zoom · click a node · T theme · N links · S stars · Space pause · R reset</div>
+</aside>
+<aside class="panel node-info" id="nodeInfo" aria-live="polite" hidden>
+  <span class="node-color" id="nodeColor"></span>
+  <span><strong id="nodeTitle">Signal node</strong><small id="nodeCoordinates"></small></span>
+</aside>
+<script src="config.json"></script>
+<script src="discord.json"></script>
+<script src="assets/globe.js"></script>
+<script>const globe=document.querySelector('#globe'),globeState=setupGlobe(globe);setupGlobeStats(globeState);setupPortfolioPreview(globe);</script>
+</body>
+</html>
