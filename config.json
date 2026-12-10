@@ -1,5 +1,5 @@
 window.CONFIG = {
-  "vskVaultEnabled": true,
+  "vskVaultEnabled": false,
   "site": {
     "title": "Ervsk \u2014 Developer & Reverse Engineer",
     "footer": "Built by Ervsk"
