@@ -11,7 +11,7 @@ window.CONFIG = {
   "profile": {
     "name": "Ervsk",
     "tagline": "15 y/o developer & reverse engineer",
-    "bio": "I'm a full stack developer & x64 reverse engineer. I build websites, backend services, apps, and much more!",
+    "bio": "I'm a full stack developer, i build websites, backend services, apps, and much more. I also own VSK Vault, a tool to help you make your own roblox game fast and free. Get Skills, Prompts & Assets to start your development journey.",
     "highlight": "reverse engineer",
     "currentlyWorkingOn": [
       "alea"
