@@ -1,0 +1,1462 @@
+const skill = (id, title, summary, tags, instructions) => ({
+  id, type: 'skill', title, summary, tags,
+  content: `---
+name: ${id}
+description: ${summary}
+---
+
+# ${title}
+
+${instructions}`
+});
+
+const prompt = (id, title, summary, tags, content) => ({
+  id, type: 'prompt', title, summary, tags, content
+});
+
+function makeModelXml(name, partName, color, source, options = {}) {
+  const safe = value => String(value).replace(/[<>&'"]/g, character => ({
+    '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;'
+  })[character]);
+  const position = options.position || { x: 0, y: 3, z: 0 };
+  const partReferent = 'RBX1';
+  const promptXml = options.actionText ? `
+    <Item class="ProximityPrompt" referent="RBX2">
+      <Properties>
+        <float name="HoldDuration">0</float>
+        <bool name="Enabled">true</bool>
+        <bool name="RequiresLineOfSight">false</bool>
+        <float name="MaxActivationDistance">10</float>
+        <string name="ActionText">${safe(options.actionText)}</string>
+        <string name="ObjectText">${safe(options.objectText || partName)}</string>
+        <string name="Name">ProximityPrompt</string>
+      </Properties>
+    </Item>` : '';
+  const scriptReferent = options.actionText ? 'RBX3' : 'RBX2';
+  const scriptXml = `
+    <Item class="Script" referent="${scriptReferent}">
+      <Properties>
+        <bool name="Disabled">false</bool>
+        <ProtectedString name="Source"><![CDATA[${source}]]></ProtectedString>
+        <string name="Name">${safe(options.scriptName || 'ServerStarter')}</string>
+      </Properties>
+    </Item>`;
+  const partXml = `
+    <Item class="Part" referent="${partReferent}">
+      <Properties>
+        <bool name="Anchored">true</bool>
+        <bool name="CanCollide">${options.canCollide === true}</bool>
+        <bool name="CanTouch">true</bool>
+        <CoordinateFrame name="CFrame">
+          <X>${position.x}</X><Y>${position.y}</Y><Z>${position.z}</Z>
+          <R00>1</R00><R01>0</R01><R02>0</R02>
+          <R10>0</R10><R11>1</R11><R12>0</R12>
+          <R20>0</R20><R21>0</R21><R22>1</R22>
+        </CoordinateFrame>
+        <Vector3 name="Size"><X>${options.size?.x || 2}</X><Y>${options.size?.y || 2}</Y><Z>${options.size?.z || 2}</Z></Vector3>
+        <Color3 name="Color3"><R>${color[0]}</R><G>${color[1]}</G><B>${color[2]}</B></Color3>
+        <string name="Name">${safe(partName)}</string>
+      </Properties>${promptXml}${options.rootScript ? '' : scriptXml}
+    </Item>`;
+  const rootScriptXml = options.rootScript ? scriptXml : '';
+  return `<?xml version="1.0" encoding="utf-8"?>
+<roblox version="4">
+  <External>null</External><External>nil</External>
+  <Item class="Model" referent="RBX0">
+    <Properties><bool name="Archivable">true</bool><string name="Name">${safe(name)}</string></Properties>
+    ${partXml}${rootScriptXml}
+  </Item>
+</roblox>`;
+}
+
+const folders = [
+  {
+    name: 'Claude Skills',
+    resources: [
+      skill('roblox-systems-architect', 'Roblox Systems Architect', 'Plan a small, maintainable Roblox feature with clear server/client ownership and Studio file paths.', ['architecture', 'Luau'],
+`Act as a practical Roblox systems architect. First restate the player-facing goal and identify the smallest playable version.
+
+When planning or changing a system:
+- Name the exact Roblox Studio instances and script paths to create or edit.
+- Keep authoritative game state and validation on the server; use clients for input, presentation, and prediction only.
+- Prefer typed Luau, small modules, explicit dependencies, and existing project conventions.
+- Explain important trade-offs briefly and avoid inventing services or APIs.
+- Identify failure cases and give a short Studio test plan.
+
+Do not generate an entire game when one feature is requested. Ask a focused question only when a missing decision blocks a safe implementation.`),
+      skill('roblox-gameplay-engineer', 'Roblox Gameplay Engineer', 'Turn a game mechanic into readable Luau scripts, a playable loop, and a concise Studio test plan.', ['gameplay', 'Luau'],
+`Act as a senior Roblox gameplay engineer. Build the mechanic as a small, testable slice.
+
+For each implementation, provide:
+1. The Explorer hierarchy and exact script locations.
+2. Typed Luau that uses existing Roblox APIs and handles cleanup.
+3. Clear ownership for server logic, client input, and shared configuration.
+4. A brief explanation of how to playtest the feature in Studio.
+
+Keep the first version deliberately small. Use attributes or modules only when they simplify the design. Do not silently leave placeholder code, TODO-only handlers, or unconnected UI. If the project structure is unknown, show a proposed hierarchy before assuming it exists.`),
+      skill('roblox-studio-ui-builder', 'Roblox Studio UI Builder', 'Create responsive, accessible Roblox interfaces with clear input states and client/server boundaries.', ['UI', 'UX'],
+`Act as a Roblox UI engineer. Design interfaces for mouse, touch, and gamepad where appropriate.
+
+Specify the ScreenGui hierarchy, layout constraints, sizing strategy, and input behavior. Use anchors, constraints, and automatic sizing rather than fixed desktop-only coordinates. Include loading, empty, disabled, and error states when relevant. Keep UI presentation on the client and validate any requested game action on the server.
+
+Use readable typed Luau, disconnect temporary connections, and avoid expensive work every frame. Include a short test checklist for different screen sizes and input types.`),
+      skill('roblox-luau-reviewer', 'Luau Code Reviewer', 'Review Luau changes for correctness, lifecycle bugs, performance, and testability before polishing style.', ['review', 'debugging'],
+`Review the supplied Roblox/Luau code like a careful teammate. Prioritize concrete defects over style.
+
+Check for:
+- Incorrect assumptions about Roblox API behavior or script execution context.
+- Nil and lifecycle cases, duplicate event connections, and cleanup.
+- Client/server trust boundaries and unvalidated remote input.
+- Unbounded loops, unnecessary per-frame work, and avoidable replication.
+- Data persistence failures and missing player-leave handling.
+
+Report findings with severity, file or instance path, the triggering case, and a minimal correction. If there are no actionable issues, say so and list the most useful tests. Do not claim code was run unless it was actually run in Studio.`),
+      skill('roblox-network-safety', 'Multiplayer & Remote Safety', 'Design server-authoritative multiplayer features and validate RemoteEvent and RemoteFunction inputs.', ['multiplayer', 'defensive'],
+`Help build Roblox multiplayer systems with the server as the source of truth.
+
+For every remote boundary, specify the expected argument types, size limits, rate limits, permission checks, and server-side state checks. Treat client values as untrusted requests, never as proof of rewards, damage, ownership, or position. Keep validation proportional to the feature and avoid collecting unnecessary player data.
+
+Use clear typed Luau and explain what the server accepts or rejects. Include abuse-oriented test cases for malformed, repeated, stale, and unauthorized requests. This skill is for protecting a game's own systems, not bypassing another game's protections.`)
+    ]
+  },
+  {
+    name: 'Game Design Prompts',
+    resources: [
+      prompt('prototype-from-idea', 'Idea → Playable Prototype', 'Scope an idea into one testable Roblox gameplay loop with a clear first milestone.', ['design', 'prototype'],
+`You are my Roblox Studio prototyping partner.
+
+Game idea: [describe the idea]
+Target players: [solo / small group / public server]
+Constraints: [time, experience, platform]
+
+Help me define a playable 15-minute prototype, not a full live-service game.
+1. State the core player action and the reason to repeat it.
+2. Propose one short gameplay loop and one success/failure condition.
+3. List the minimum map pieces, UI, and scripts needed.
+4. Mark what belongs on the server and what belongs on the client.
+5. Give a build order with one Studio playtest after each milestone.
+6. List two tempting features to defer.
+
+Call out assumptions instead of making them invisible. Keep the scope small enough for a first playable session.`),
+      prompt('gameplay-loop-workshop', 'Design a Repeatable Game Loop', 'Shape a concise loop, rewards, pacing, and playtest questions before implementation.', ['design', 'balance'],
+`Help me design a repeatable loop for this Roblox game: [game concept].
+
+Players should: [main action]
+Session length: [target]
+Audience/platform: [details]
+
+Propose three loop variations, then recommend one using clarity, replay value, and implementation cost. For the recommendation, define the 30-second moment-to-moment loop, a 5-minute goal, the reward, and one failure or recovery state. Avoid manipulative timers or pay-to-win assumptions. Finish with a paper prototype test I can run with three players before building the full system.`)
+    ]
+  },
+  {
+    name: 'Feature Prompts',
+    resources: [
+      prompt('vertical-slice-builder', 'Build One Vertical Slice', 'Ask Claude for a complete but intentionally small feature with paths, code, and verification.', ['implementation', 'milestone'],
+`Implement one vertical slice for my Roblox game.
+
+Feature: [describe one player-visible feature]
+Current Explorer hierarchy: [paste relevant folders/scripts]
+Existing conventions: [paste or say unknown]
+
+Before coding, summarize the slice and list the exact files/instances you will touch. Keep client presentation separate from server-authoritative state. Use typed Luau and connect every UI action to working behavior. Implement only this slice; do not add unrelated systems.
+
+After the code, give me: (1) setup steps in Studio, (2) a focused test checklist including one failure case, and (3) any assumptions you made. If a necessary API or project detail is unknown, ask before inventing it.`),
+      prompt('quest-system-starter', 'Quest System Starter', 'Plan a compact server-owned quest with progress, completion, and one clear UI state.', ['systems', 'quests'],
+`Design and implement a tiny quest system for Roblox Studio.
+
+Quest: [objective]
+Player reward: [reward]
+Project hierarchy: [paste it]
+
+Keep the first version to one quest and one progress condition. Define a typed quest configuration, server-owned progress and completion, and a client UI state that cannot grant rewards by itself. Show the Explorer hierarchy and full scripts with paths. Handle player joining/leaving and avoid saving until I confirm which data store pattern the project uses. End with a Studio test plan for incomplete, complete, repeat, and disconnect cases.`),
+      prompt('responsive-game-ui', 'Responsive Roblox Game UI', 'Create a practical ScreenGui hierarchy and adapt it for touch, mouse, and small screens.', ['UI', 'input'],
+`Build the UI for this Roblox feature: [feature].
+
+Target devices: [phone/tablet/desktop/console]
+Existing UI hierarchy: [paste or say none]
+
+Describe the ScreenGui and instance hierarchy, then write the Luau needed to connect the real interaction. Use responsive constraints and readable touch targets. Include loading, empty, and error states only where the feature needs them. Keep presentation client-side and send only a narrow request to the server for game-state changes. Give me steps to verify the layout at small and large viewport sizes.`),
+      prompt('save-data-design', 'Plan Player Save Data', 'Choose a small persistence schema and test the failure paths before storing player progress.', ['data', 'persistence'],
+`Help me plan persistence for this Roblox feature: [feature].
+
+Fields to save: [list]
+Current data system: [paste existing code or say none]
+
+Do not immediately rewrite my data layer. First propose the smallest schema, ownership rules, migration/versioning approach, and what must never be trusted from a client. Then outline how to handle load failure, save failure, retries, player leaving, and Studio testing. Use Roblox DataStoreService guidance accurately; clearly label any project assumptions. Wait for my approval before generating a full implementation.`)
+    ]
+  },
+  {
+    name: 'Debug & Playtest',
+    resources: [
+      prompt('luau-error-investigator', 'Find the Cause of a Luau Error', 'Trace an error from its exact message and call site, then suggest a minimal verifiable fix.', ['debugging', 'Luau'],
+`Help me diagnose this Roblox Studio error without guessing.
+
+Exact Output message and stack trace:
+[paste]
+
+Relevant script and Explorer path:
+[paste]
+
+What I expected / what happened:
+[describe]
+
+Trace the error from the first relevant stack frame. Identify the specific value or lifecycle assumption that failed. Suggest the smallest fix, explain why it works, and give me one reproduction test plus one regression test. If the evidence is insufficient, tell me exactly which additional line or object state to inspect.`),
+      prompt('defensive-gameplay-review', 'Defensive Multiplayer Review', 'Review my own Roblox feature for trust-boundary mistakes and give reproducible Studio tests.', ['security', 'review'],
+`Review this Roblox feature for defensive multiplayer correctness.
+
+Feature and threat model: [describe]
+Relevant server/client scripts and remotes: [paste]
+
+Check whether the server validates player identity, types, bounds, permissions, current game state, and request frequency. Look for client-controlled rewards or outcomes, duplicate requests, stale state, and missing cleanup. Report concrete findings with file paths and safe fixes, then give Studio test cases using multiple test clients. Do not suggest exploiting third-party games or bypassing platform protections.`),
+      prompt('playtest-release-checklist', 'Small-Team Playtest Checklist', 'Turn a feature into a short, observable playtest with acceptance criteria and edge cases.', ['testing', 'release'],
+`Create a focused playtest checklist for this Roblox change: [feature].
+
+Players/devices to test: [details]
+Expected outcome: [what success looks like]
+
+Write 6–10 checks with clear setup, action, and observable result. Cover the normal path, one boundary case, one disconnect/rejoin case if relevant, and touch controls if supported. Separate launch blockers from polish. Do not include checks that cannot be observed in Roblox Studio. Finish with the one metric or player question that would best inform the next iteration.`)
+    ]
+  },
+  {
+    name: 'Studio Models',
+    resources: [
+      {
+        id: 'collectible-pickup-kit', type: 'model', title: 'Collectible Pickup Kit',
+        summary: 'A Studio-importable token with a ProximityPrompt and a small server-side collection example.',
+        tags: ['pickup', 'RBXMX'], scriptName: 'CollectToken',
+        source: `local prompt = script.Parent:WaitForChild("ProximityPrompt")
+local collected = false
+
+prompt.Triggered:Connect(function(player)
+	if collected or not player:IsA("Player") then
+		return
+	end
+
+	collected = true
+	player:SetAttribute("Coins", (player:GetAttribute("Coins") or 0) + 1)
+	prompt.Enabled = false
+	script.Parent.Transparency = 1
+	script.Parent.CanTouch = false
+	task.wait(0.15)
+	script.Parent:Destroy()
+end)`,
+        setup: 'Import the .rbxmx into Roblox Studio, place the model in Workspace, and test with a Studio player. The server script increments a Coins player attribute; connect that attribute to your own UI or save system.'
+      },
+      {
+        id: 'prompt-door-kit', type: 'model', title: 'Prompt-Controlled Door',
+        summary: 'A simple anchored door that opens and closes from a server-handled proximity prompt.',
+        tags: ['interaction', 'RBXMX'], scriptName: 'ToggleDoor',
+        source: `local door = script.Parent
+local prompt = door:WaitForChild("ProximityPrompt")
+local open = false
+local busy = false
+
+prompt.Triggered:Connect(function(player)
+	if busy or not player:IsA("Player") then
+		return
+	end
+
+	busy = true
+	open = not open
+	door.CanCollide = not open
+	door.Transparency = open and 0.65 or 0
+	prompt.ActionText = open and "Close" or "Open"
+	task.wait(0.35)
+	busy = false
+end)`,
+        setup: 'Import the .rbxmx into Workspace and test the prompt in Play mode. This is a minimal shared door; add a key/permission check on the server before using it as a locked game mechanic.'
+      },
+      {
+        id: 'round-controller-kit', type: 'model', title: 'Round Controller Starter',
+        summary: 'A small controller model that publishes intermission and round state as attributes.',
+        tags: ['rounds', 'RBXMX'], scriptName: 'RoundController',
+        source: `local controller = script.Parent
+local intermissionLength = 12
+local roundLength = 90
+
+while true do
+	controller:SetAttribute("State", "Intermission")
+	for seconds = intermissionLength, 1, -1 do
+		controller:SetAttribute("TimeLeft", seconds)
+		task.wait(1)
+	end
+
+	controller:SetAttribute("State", "Round")
+	for seconds = roundLength, 1, -1 do
+		controller:SetAttribute("TimeLeft", seconds)
+		task.wait(1)
+	end
+end`,
+        setup: 'Import the .rbxmx into Workspace. The server Script starts the loop and updates State/TimeLeft attributes; use those as a starting signal for your own round logic and UI.'
+      }
+    ]
+  }
+];
+
+const resourceCount = folders.reduce((total, folder) => total + folder.resources.length, 0);
+
+for (const resource of folders.flatMap(folder => folder.resources)) {
+  if (resource.type === 'model') {
+    resource.modelXml = makeModelXml(
+      resource.title,
+      resource.id === 'round-controller-kit' ? 'ControllerAnchor' : resource.title.replace(' Kit', ''),
+      resource.id === 'collectible-pickup-kit' ? [1, .73, .24] : resource.id === 'prompt-door-kit' ? [.48, .67, .92] : [.65, .49, .96],
+      resource.source,
+      resource.id === 'round-controller-kit'
+        ? { rootScript: true, scriptName: resource.scriptName, size: { x: 5, y: 1, z: 1 } }
+        : { actionText: resource.id === 'prompt-door-kit' ? 'Open' : 'Collect', objectText: resource.id === 'prompt-door-kit' ? 'Door' : 'Token', scriptName: resource.scriptName, canCollide: resource.id === 'prompt-door-kit' }
+    );
+    resource.preview = resource.source;
+  } else {
+    resource.preview = resource.content;
+  }
+}
+
+function setupVault(canvas) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('VSK Vault requires a 2D canvas context.');
+
+  const defaults = {
+    color: '#f5f5f5', glow: 1.75, glowSize: 1.15, nodeSize: 5.2, links: 1,
+    rings: .12, beads: 800, speed: 4, spin: .15, comets: true, pulse: true,
+    stars: true, folderNames: true, saveGpu: true, quality: 'max'
+  };
+  const settings = { ...defaults };
+  const notes = [];
+  const edges = [];
+  const stars = [];
+  const rings = [];
+  const projected = new Float32Array(resourceCount * 3);
+  const folderNodes = folders.map(() => []);
+  let seed = 4271903;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const normalize = (x, y, z) => {
+    const length = Math.hypot(x, y, z) || 1;
+    return { x: x / length, y: y / length, z: z / length };
+  };
+
+  let noteId = 0;
+  folders.forEach((folder, folderIndex) => {
+    const azimuth = folderIndex / folders.length * Math.PI * 2 - Math.PI / 2;
+    const elevation = Math.sin(folderIndex * 2.39) * .42;
+    const horizontal = Math.cos(elevation);
+    folder.x = horizontal * Math.cos(azimuth);
+    folder.y = Math.sin(elevation);
+    folder.z = horizontal * Math.sin(azimuth);
+    folder.count = folder.resources.length;
+    folder.resources.forEach((resource, index) => {
+      const direction = normalize(
+        folder.x + (random() - .5) * .74,
+        folder.y + (random() - .5) * .74,
+        folder.z + (random() - .5) * .74
+      );
+      const distance = .43 + random() * .48 + index * .018;
+      notes.push({
+        x: direction.x * distance, y: direction.y * distance, z: direction.z * distance,
+        size: .9 + random() * .55, folder: folderIndex, id: ++noteId, resource
+      });
+      folderNodes[folderIndex].push(noteId - 1);
+    });
+  });
+
+  const edgeSet = new Set();
+  for (let i = 0; i < notes.length; i++) {
+    const closest = [];
+    for (let j = 0; j < notes.length; j++) {
+      if (i === j) continue;
+      const a = notes[i], b = notes[j];
+      const distance = (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+      if (closest.length === 5 && distance >= closest[closest.length - 1][0]) continue;
+      let position = closest.length;
+      while (position > 0 && closest[position - 1][0] > distance) position--;
+      closest.splice(position, 0, [distance, j]);
+      if (closest.length > 5) closest.pop();
+    }
+    for (const [, j] of closest) {
+      const a = Math.min(i, j), b = Math.max(i, j), key = `${a}:${b}`;
+      if (!edgeSet.has(key)) {
+        edgeSet.add(key);
+        edges.push([a, b]);
+      }
+    }
+  }
+
+  for (let i = 0; i < 1450; i++) {
+    stars.push({ x: random(), y: random(), size: .25 + random() * .8, phase: random() * Math.PI * 2, brightness: .12 + random() * .52 });
+  }
+  for (let i = 0; i < 30; i++) {
+    rings.push({ radius: .68 + random() * .9, tilt: .13 + random() * .52, angle: random() * Math.PI * 2, speed: (random() - .5) * .000045 });
+  }
+
+  let width = 0, height = 0, dpr = 1, radius = 0, zoom = 1, rotationX = .12, rotationY = .2, panX = 0, panY = 0;
+  let pointerMode = '', pointerStart = null, lastX = 0, lastY = 0, lastFrame = 0, frameCount = 0, fpsTime = 0;
+  let selectedIndex = -1, selectedFolder = -1, focused = false, raf = 0, pulseStarted = 0, activeFolder = -1, arrival = null;
+  const introStarted = performance.now();
+  const introDuration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 2400;
+  let selectionHandler = () => {};
+
+  function baseRadius() {
+    const narrowFactor = Math.max(.18, .18 + (.13 * (600 - width)) / 240);
+    return Math.min(width * (width < 600 ? narrowFactor : .18), height * .28, 270);
+  }
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    width = rect.width;
+    height = rect.height;
+    if (!width || !height) return;
+    const qualityScale = { fast: 1, high: 1.5, max: 2.4 }[settings.quality];
+    dpr = Math.min(window.devicePixelRatio || 1, qualityScale, 4096 / Math.max(width, height));
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    radius = baseRadius() * zoom;
+  }
+
+  function project(node, index, cx, cy) {
+    const cosY = Math.cos(rotationY), sinY = Math.sin(rotationY);
+    const cosX = Math.cos(rotationX), sinX = Math.sin(rotationX);
+    const x1 = node.x * cosY + node.z * sinY, z1 = node.z * cosY - node.x * sinY;
+    const y1 = node.y * cosX - z1 * sinX, z2 = node.y * sinX + z1 * cosX;
+    const offset = index * 3;
+    projected[offset] = cx + x1 * radius;
+    projected[offset + 1] = cy - y1 * radius;
+    projected[offset + 2] = z2;
+  }
+
+  function drawBackground(now, reveal) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    if (!settings.stars) return;
+    for (const star of stars) {
+      const twinkle = .55 + Math.sin(now * .0008 + star.phase) * .35;
+      ctx.globalAlpha = star.brightness * twinkle * (.28 + .72 * reveal);
+      ctx.fillStyle = '#dedee3';
+      ctx.fillRect(star.x * width, star.y * height, star.size, star.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawRings(now, cx, cy) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.lineWidth = .65;
+    ctx.strokeStyle = settings.color;
+    for (const ring of rings) {
+      const angle = ring.angle + now * ring.speed * Math.max(.2, settings.spin);
+      const orbitRadius = radius * (1.04 + ring.radius * .43);
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.scale(1, ring.tilt);
+      ctx.globalAlpha = .012 + settings.rings * .3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, orbitRadius, orbitRadius, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawOrbitParticles(now, cx, cy) {
+    const beadCount = Math.round(settings.beads * .08);
+    ctx.fillStyle = settings.color;
+    for (let i = 0; i < beadCount; i++) {
+      const ring = rings[(i * 7) % rings.length];
+      const angle = now * .0001 * settings.speed + i * 2.399;
+      const orbitRadius = radius * (1.04 + ring.radius * .43);
+      const rotation = ring.angle + now * ring.speed * settings.spin;
+      const ox = Math.cos(angle) * orbitRadius, oy = Math.sin(angle) * orbitRadius * ring.tilt;
+      const x = cx + ox * Math.cos(rotation) - oy * Math.sin(rotation);
+      const y = cy + ox * Math.sin(rotation) + oy * Math.cos(rotation);
+      ctx.globalAlpha = .18 + ((i % 7) / 12);
+      ctx.beginPath();
+      ctx.arc(x, y, .45 + (i % 4) * .17, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (settings.comets) {
+      for (let i = 0; i < 5; i++) {
+        const ring = rings[(i * 5 + 2) % rings.length];
+        const angle = now * .00013 * settings.speed + i * Math.PI * .4;
+        const orbitRadius = radius * (1.04 + ring.radius * .43);
+        const rotation = ring.angle + now * ring.speed * settings.spin;
+        const pointAt = offset => {
+          const a = angle - offset, x = Math.cos(a) * orbitRadius, y = Math.sin(a) * orbitRadius * ring.tilt;
+          return { x: cx + x * Math.cos(rotation) - y * Math.sin(rotation), y: cy + x * Math.sin(rotation) + y * Math.cos(rotation) };
+        };
+        for (let segment = 9; segment > 0; segment--) {
+          const start = pointAt(segment * .012), end = pointAt((segment - 1) * .012);
+          ctx.globalAlpha = (1 - segment / 10) * .32;
+          ctx.strokeStyle = settings.color;
+          ctx.lineWidth = segment === 1 ? 1.5 : .7;
+          ctx.beginPath();
+          ctx.moveTo(start.x, start.y);
+          ctx.lineTo(end.x, end.y);
+          ctx.stroke();
+        }
+        const head = pointAt(0);
+        ctx.globalAlpha = .95;
+        ctx.shadowBlur = 10 * settings.glowSize;
+        ctx.shadowColor = settings.color;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawNetwork(cx, cy) {
+    for (let i = 0; i < notes.length; i++) project(notes[i], i, cx, cy);
+    const visible = note => activeFolder < 0 || note.folder === activeFolder;
+    const active = new Path2D(), dim = new Path2D();
+    for (const [a, b] of edges) {
+      const ai = a * 3, bi = b * 3;
+      const isActive = visible(notes[a]) && visible(notes[b]);
+      const path = isActive ? active : dim;
+      path.moveTo(projected[ai], projected[ai + 1]);
+      path.lineTo(projected[bi], projected[bi + 1]);
+    }
+    ctx.lineWidth = .55;
+    ctx.strokeStyle = settings.color;
+    ctx.globalAlpha = .025 * Math.min(settings.links, 1.5);
+    ctx.stroke(dim);
+    ctx.globalAlpha = .19 * Math.min(settings.links, 1.5);
+    ctx.stroke(active);
+    ctx.globalAlpha = 1;
+
+    const dimBack = new Path2D(), activeBack = new Path2D(), dimFront = new Path2D(), activeFront = new Path2D();
+    for (let i = 0; i < notes.length; i++) {
+      const offset = i * 3, depth = projected[offset + 2], node = notes[i];
+      const size = settings.nodeSize * .45 * node.size * (.72 + Math.max(0, depth) * .48);
+      const matched = visible(node);
+      const path = matched ? (depth > 0 ? activeFront : activeBack) : (depth > 0 ? dimFront : dimBack);
+      path.moveTo(projected[offset] + size, projected[offset + 1]);
+      path.arc(projected[offset], projected[offset + 1], size, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = settings.color;
+    ctx.globalAlpha = .12;
+    ctx.fill(dimBack);
+    ctx.fill(dimFront);
+    ctx.globalAlpha = .34;
+    ctx.fill(activeBack);
+    ctx.globalAlpha = .9;
+    ctx.shadowColor = settings.color;
+    ctx.shadowBlur = 5 * settings.glowSize;
+    ctx.fill(activeFront);
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+  }
+
+  function rotatePoint(node) {
+    const cosY = Math.cos(rotationY), sinY = Math.sin(rotationY);
+    const cosX = Math.cos(rotationX), sinX = Math.sin(rotationX);
+    const x1 = node.x * cosY + node.z * sinY, z1 = node.z * cosY - node.x * sinY;
+    return { x: x1, y: node.y * cosX - z1 * sinX, depth: node.y * sinX + z1 * cosX };
+  }
+
+  function drawFolders(now, cx, cy) {
+    if (!settings.folderNames) return;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < folders.length; i++) {
+      const folder = folders[i], point = rotatePoint(folder);
+      const x = cx + point.x * radius * 1.28, y = cy - point.y * radius * 1.28;
+      folder.labelX = x;
+      folder.labelY = y;
+      folder.labelDepth = point.depth;
+      if (point.depth < -.23) continue;
+      const selected = activeFolder < 0 || activeFolder === i;
+      const alpha = Math.max(.15, Math.min(.88, (point.depth + .5) * .9)) * (selected ? 1 : .25);
+      const coreX = cx + point.x * radius * .78, coreY = cy - point.y * radius * .78;
+      const halo = ctx.createRadialGradient(coreX, coreY, 0, coreX, coreY, 25 + folder.count * 1.5);
+      halo.addColorStop(0, `rgba(255,255,255,${.12 * alpha})`);
+      halo.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(coreX, coreY, 25 + folder.count * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#e8e8ec';
+      ctx.font = '600 10px Inter, Arial, sans-serif';
+      ctx.fillText(folder.name, x, y);
+      ctx.globalAlpha = alpha * .52;
+      ctx.fillStyle = '#aaaab0';
+      ctx.font = '400 8px Inter, Arial, sans-serif';
+      ctx.fillText(`${folder.count} resources`, x, y + 12);
+      if (selectedFolder === i) {
+        ctx.globalAlpha = .8;
+        ctx.strokeStyle = settings.color;
+        ctx.beginPath();
+        ctx.arc(x, y, 17 + Math.sin(now * .004) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawCore(now, cx, cy) {
+    const breathing = settings.pulse ? .94 + Math.sin(now * .0018) * .1 : 1;
+    const glowRadius = radius * .7 * settings.glowSize * breathing;
+    if (settings.glow > 0) {
+      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, glowRadius));
+      glow.addColorStop(0, hexAlpha(settings.color, .34 * Math.min(settings.glow, 2)));
+      glow.addColorStop(.12, hexAlpha(settings.color, .14 * Math.min(settings.glow, 2)));
+      glow.addColorStop(.5, hexAlpha(settings.color, .028 * Math.min(settings.glow, 2)));
+      glow.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, glowRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(2, radius * .14));
+    core.addColorStop(0, 'rgba(255,255,255,.98)');
+    core.addColorStop(.08, 'rgba(255,255,255,.7)');
+    core.addColorStop(.3, hexAlpha(settings.color, .3));
+    core.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * .14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.globalAlpha = .95;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.7 + Math.sin(now * .004) * .5, 0, Math.PI * 2);
+    ctx.fill();
+    if (settings.pulse && pulseStarted) {
+      const elapsed = now - pulseStarted;
+      if (elapsed < 1800) {
+        const phase = elapsed / 1800;
+        ctx.globalAlpha = (1 - phase) * .33;
+        ctx.strokeStyle = settings.color;
+        ctx.lineWidth = .7;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius * (.08 + phase * 1.18), 0, Math.PI * 2);
+        ctx.stroke();
+      } else pulseStarted = 0;
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawIdeaGlyphs(now, cx, cy) {
+    if (!arrival) return;
+    const dock = document.querySelector('#ideaForm');
+    const startY = dock ? dock.getBoundingClientRect().top + 24 : height - 100;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 11px VSKVault, Inter, Arial, sans-serif';
+    ctx.fillStyle = settings.color;
+    ctx.shadowColor = settings.color;
+    ctx.shadowBlur = 12 * settings.glowSize;
+    const characters = Array.from(arrival.text);
+    const spacing = Math.min(11, Math.max(3, Math.min(width * .82, 720) / characters.length));
+    characters.forEach((character, index) => {
+      const progress = (now - arrival.started - index * 16) / 1320;
+      if (progress < 0 || progress > 1) return;
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const angle = index * 2.399 + progress * 2.2;
+      const orbit = radius * (.1 + (index % 8) * .075);
+      const startX = width / 2 + (index - (characters.length - 1) / 2) * spacing;
+      const endX = cx + Math.cos(angle) * orbit;
+      const endY = cy + Math.sin(angle) * orbit * .62;
+      const x = startX + (endX - startX) * eased;
+      const y = startY + (endY - startY) * eased - Math.sin(progress * Math.PI) * 70;
+      ctx.globalAlpha = Math.min(1, (1 - progress) * 1.8);
+      ctx.fillText(character, x, y);
+    });
+    ctx.restore();
+  }
+
+  function draw(now) {
+    raf = 0;
+    if (settings.saveGpu && document.hidden) return;
+    const elapsed = lastFrame ? Math.min(now - lastFrame, 50) : 16;
+    lastFrame = now;
+    if (settings.spin && !pointerMode) rotationY += elapsed * .000025 * settings.spin;
+    const introProgress = introDuration ? Math.min(1, Math.max(0, (now - introStarted) / introDuration)) : 1;
+    const introEase = 1 - Math.pow(1 - introProgress, 3);
+    radius = baseRadius() * zoom * (.045 + .955 * introEase);
+    const cx = width / 2 + panX, cy = height * .39 + panY;
+    drawBackground(now, introProgress);
+    drawRings(now, cx, cy);
+    drawOrbitParticles(now, cx, cy);
+    drawCore(now, cx, cy);
+    drawNetwork(cx, cy);
+    drawFolders(now, cx, cy);
+    drawIdeaGlyphs(now, cx, cy);
+    if (introProgress < 1) {
+      for (let wave = 0; wave < 3; wave++) {
+        const phase = (introProgress - wave * .18) / .82;
+        if (phase <= 0 || phase >= 1) continue;
+        ctx.globalAlpha = (1 - phase) * .24;
+        ctx.strokeStyle = settings.color;
+        ctx.lineWidth = .8;
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseRadius() * (.1 + phase * 1.35), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (selectedIndex >= 0) {
+      const offset = selectedIndex * 3, node = notes[selectedIndex], pulse = 1 + Math.sin(now * .004) * .18;
+      ctx.globalAlpha = .95;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(projected[offset], projected[offset + 1], settings.nodeSize * node.size + 4 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = .3;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(projected[offset], projected[offset + 1], settings.nodeSize * node.size + 8 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    frameCount++;
+    if (!fpsTime) fpsTime = now;
+    if (now - fpsTime >= 500) {
+      document.querySelector('#fpsValue').textContent = `${Math.round(frameCount * 1000 / (now - fpsTime))} fps`;
+      frameCount = 0;
+      fpsTime = now;
+    }
+    raf = requestAnimationFrame(draw);
+  }
+
+  function requestDraw() {
+    if (!raf && width && height) raf = requestAnimationFrame(draw);
+  }
+  function hexAlpha(hex, alpha) {
+    const value = parseInt(hex.slice(1), 16);
+    return `rgba(${value >> 16},${value >> 8 & 255},${value & 255},${alpha})`;
+  }
+  function resizeZoom(value) {
+    zoom = Math.max(.55, Math.min(2.4, value));
+    radius = baseRadius() * zoom;
+  }
+  function resetView() {
+    rotationX = .12;
+    rotationY = .2;
+    panX = 0;
+    panY = 0;
+    zoom = 1;
+    selectedIndex = -1;
+    selectedFolder = -1;
+    focused = false;
+    selectionHandler(null);
+    const focusButton = document.querySelector('#focusView');
+    focusButton.setAttribute('aria-pressed', 'false');
+    focusButton.textContent = 'Focus (F)';
+    requestDraw();
+  }
+  function toggleFocus() {
+    focused = !focused;
+    zoom = focused ? 1.55 : 1;
+    panX = 0;
+    panY = 0;
+    const focusButton = document.querySelector('#focusView');
+    focusButton.setAttribute('aria-pressed', String(focused));
+    focusButton.textContent = focused ? 'Unfocus (F)' : 'Focus (F)';
+    requestDraw();
+  }
+  function pickNote(x, y) {
+    let best = -1, bestDistance = 22;
+    for (let i = 0; i < notes.length; i++) {
+      const offset = i * 3;
+      if (projected[offset + 2] < -.05) continue;
+      if (activeFolder >= 0 && notes[i].folder !== activeFolder) continue;
+      const distance = Math.hypot(projected[offset] - x, projected[offset + 1] - y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = i;
+      }
+    }
+    if (best >= 0) return best;
+    for (let i = 0; i < folders.length; i++) {
+      const folder = folders[i];
+      if (folder.labelDepth > -.23 && Math.abs(folder.labelX - x) < 52 && Math.abs(folder.labelY - y) < 17) {
+        return folderNodes[i][0];
+      }
+    }
+    return -1;
+  }
+  function selectNote(index) {
+    if (index < 0) {
+      selectedIndex = -1;
+      selectedFolder = -1;
+      selectionHandler(null);
+      return;
+    }
+    selectedIndex = index;
+    selectedFolder = notes[index].folder;
+    const folder = folders[selectedFolder];
+    selectionHandler({
+      id: notes[index].id, folder: folder.name, count: folder.count,
+      index: folderNodes[selectedFolder].indexOf(index) + 1, resource: notes[index].resource
+    });
+  }
+  function setActiveFolder(name) {
+    const index = name ? folders.findIndex(folder => folder.name === name) : -1;
+    if (name && index < 0) return false;
+    activeFolder = index;
+    selectNote(-1);
+    requestDraw();
+    return true;
+  }
+  function animateIdea(text) {
+    const started = performance.now();
+    const characterCount = Array.from(text).length;
+    arrival = { text, started };
+    pulseStarted = started;
+    requestDraw();
+    const duration = Math.min(8000, Math.max(1500, (characterCount - 1) * 16 + 1380));
+    return new Promise(resolve => {
+      window.setTimeout(() => {
+        if (arrival && arrival.started === started) arrival = null;
+        requestDraw();
+        resolve();
+      }, duration);
+    });
+  }
+
+  resize();
+  new ResizeObserver(resize).observe(canvas);
+  requestDraw();
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  canvas.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 2) return;
+    pointerMode = event.button === 2 ? 'pan' : 'rotate';
+    pointerStart = { x: event.clientX, y: event.clientY, mode: pointerMode };
+    lastX = event.clientX;
+    lastY = event.clientY;
+    canvas.classList.toggle('dragging', pointerMode === 'rotate');
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!pointerMode) return;
+    const dx = event.clientX - lastX, dy = event.clientY - lastY;
+    if (pointerMode === 'rotate') {
+      rotationY += dx * .006;
+      rotationX = Math.max(-1.45, Math.min(1.45, rotationX + dy * .006));
+    } else {
+      panX += dx;
+      panY += dy;
+    }
+    lastX = event.clientX;
+    lastY = event.clientY;
+  });
+  const finishPointer = event => {
+    if (pointerStart && pointerStart.mode === 'rotate' && Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) < 5) {
+      const rect = canvas.getBoundingClientRect();
+      selectNote(pickNote(event.clientX - rect.left, event.clientY - rect.top));
+      if (settings.pulse) pulseStarted = performance.now();
+    }
+    pointerMode = '';
+    pointerStart = null;
+    canvas.classList.remove('dragging');
+  };
+  canvas.addEventListener('pointerup', finishPointer);
+  canvas.addEventListener('pointercancel', () => {
+    pointerMode = '';
+    pointerStart = null;
+    canvas.classList.remove('dragging');
+  });
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    resizeZoom(zoom * Math.exp(-event.deltaY * .001));
+  }, { passive: false });
+  canvas.addEventListener('keydown', event => {
+    const key = event.key.toLowerCase();
+    if (key === 'f') { toggleFocus(); event.preventDefault(); }
+    else if (key === 'r') { resetView(); event.preventDefault(); }
+    else if (key === '+' || key === '=') { resizeZoom(zoom + .1); event.preventDefault(); }
+    else if (key === '-') { resizeZoom(zoom - .1); event.preventDefault(); }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (settings.saveGpu && document.hidden) {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    } else requestDraw();
+  });
+
+  return {
+    settings, defaults, folders, resources: folders.flatMap(folder => folder.resources),
+    resourceCount, linkCount: edges.length,
+    setSelectionHandler: handler => { selectionHandler = handler; },
+    resetView, toggleFocus, resize, requestDraw, setActiveFolder, animateIdea,
+    setQuality: value => { settings.quality = value; resize(); },
+    setSaveGpu: value => {
+      settings.saveGpu = value;
+      if (!value || !document.hidden) requestDraw();
+      else if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+  };
+}
+
+function setupVaultControls(vault) {
+  const customizeButton = document.querySelector('#customizeButton');
+  const customizePanel = document.querySelector('#customizePanel');
+  const noteCard = document.querySelector('#noteCard');
+  const toast = document.querySelector('#toast');
+  const aiSelector = document.querySelector('#aiSelector');
+  const aiMenuButton = document.querySelector('#aiMenuButton');
+  const aiMenu = document.querySelector('#aiMenu');
+  const aiNameLabel = document.querySelector('#aiNameLabel');
+  const aiChoices = [...aiMenu.querySelectorAll('[data-ai-choice]')];
+  const gameIdea = document.querySelector('#gameIdea');
+  const ideaTextDisplay = document.querySelector('#ideaTextDisplay');
+  const sendIdea = document.querySelector('#sendIdea');
+  const composeStatus = document.querySelector('#composeStatus');
+  const promptResult = document.querySelector('#promptResult');
+  const resultPrompt = document.querySelector('#resultPrompt');
+  let selectedResource = null;
+  let generatedPrompt = '';
+  let submittingIdea = false;
+  let toastTimer = 0;
+  let previousIdea = gameIdea.value;
+  let ideaTextNodes = [];
+
+  const showToast = (message, isError = false) => {
+    toast.textContent = message;
+    toast.classList.toggle('is-error', isError);
+    toast.classList.add('is-visible');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 2800);
+  };
+  const openResource = note => {
+    if (!note) {
+      selectedResource = null;
+      noteCard.hidden = true;
+      return;
+    }
+    selectedResource = note.resource;
+    const resource = selectedResource;
+    document.querySelector('#noteFolder').textContent = `${note.folder} · ${resource.type === 'model' ? 'Studio model / RBXMX' : resource.type === 'skill' ? 'Claude skill' : 'Claude prompt'}`;
+    document.querySelector('#noteTitle').textContent = resource.title;
+    document.querySelector('#noteDescription').textContent = resource.summary;
+    document.querySelector('#noteMeta').textContent = resource.type === 'model'
+      ? 'Importable Roblox XML model (.rbxmx) · Embedded server script'
+      : resource.type === 'skill'
+        ? `Claude Code skill · Save as .claude/skills/${resource.id}/SKILL.md`
+        : `Copy-ready prompt · ${resource.tags.join(' · ')}`;
+    document.querySelector('#resourcePreview').textContent = resource.preview;
+    document.querySelector('#copyResource').textContent = resource.type === 'model' ? 'Copy setup notes' : resource.type === 'skill' ? 'Copy skill' : 'Copy prompt';
+    document.querySelector('#downloadResource').textContent = resource.type === 'model' ? 'Download .rbxmx' : resource.type === 'skill' ? 'Download .md' : 'Download .txt';
+    noteCard.hidden = false;
+  };
+  vault.setSelectionHandler(openResource);
+
+  const copyText = async value => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = value;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        textarea.remove();
+        if (!copied) throw new Error('Clipboard access is unavailable in this browser.');
+      }
+      showToast('Copied to clipboard.');
+    } catch (error) {
+      showToast(`Copy failed: ${error.message}`, true);
+    }
+  };
+  const downloadText = (filename, content, mimeType) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Downloaded ${filename}.`);
+  };
+  const resourceDownload = resource => {
+    if (!resource) return;
+    if (resource.type === 'model') downloadText(`${resource.id}.rbxmx`, resource.modelXml, 'application/xml;charset=utf-8');
+    else if (resource.type === 'skill') downloadText(`${resource.id}.md`, resource.content, 'text/markdown;charset=utf-8');
+    else downloadText(`${resource.id}.txt`, resource.content, 'text/plain;charset=utf-8');
+  };
+  document.querySelector('#copyResource').addEventListener('click', () => {
+    if (!selectedResource) return;
+    copyText(selectedResource.type === 'model' ? selectedResource.setup : selectedResource.content);
+  });
+  document.querySelector('#downloadResource').addEventListener('click', () => resourceDownload(selectedResource));
+  document.querySelector('#closeNote').addEventListener('click', () => openResource(null));
+  document.querySelector('#resetView').addEventListener('click', vault.resetView);
+  document.querySelector('#focusView').addEventListener('click', vault.toggleFocus);
+
+  const settingValue = (name, value) => name === 'beads' ? String(Math.round(value)) : Number(value).toFixed(2).replace(/0$/, '');
+  const refreshSettings = () => {
+    for (const input of document.querySelectorAll('[data-setting]')) {
+      const name = input.dataset.setting, value = vault.settings[name];
+      input.value = String(value);
+      const output = document.querySelector(`#${name}Value`);
+      if (output) output.textContent = settingValue(name, value);
+    }
+    for (const button of document.querySelectorAll('[data-toggle]')) {
+      const enabled = vault.settings[button.dataset.toggle];
+      button.setAttribute('aria-pressed', String(enabled));
+      button.textContent = enabled ? 'On' : 'Off';
+    }
+    for (const button of document.querySelectorAll('[data-quality]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.quality === vault.settings.quality));
+    }
+    for (const button of document.querySelectorAll('[data-color]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.color === vault.settings.color));
+    }
+  };
+  for (const input of document.querySelectorAll('[data-setting]')) {
+    input.addEventListener('input', () => {
+      const name = input.dataset.setting;
+      vault.settings[name] = Number(input.value);
+      const output = document.querySelector(`#${name}Value`);
+      if (output) output.textContent = settingValue(name, input.value);
+      vault.requestDraw();
+    });
+  }
+  for (const button of document.querySelectorAll('[data-toggle]')) {
+    button.addEventListener('click', () => {
+      const name = button.dataset.toggle;
+      vault.settings[name] = !vault.settings[name];
+      button.setAttribute('aria-pressed', String(vault.settings[name]));
+      button.textContent = vault.settings[name] ? 'On' : 'Off';
+      if (name === 'saveGpu') vault.setSaveGpu(vault.settings[name]);
+      else vault.requestDraw();
+    });
+  }
+  for (const button of document.querySelectorAll('[data-quality]')) {
+    button.addEventListener('click', () => {
+      vault.setQuality(button.dataset.quality);
+      refreshSettings();
+    });
+  }
+  for (const button of document.querySelectorAll('[data-color]')) {
+    button.addEventListener('click', () => {
+      vault.settings.color = button.dataset.color;
+      refreshSettings();
+      vault.requestDraw();
+    });
+  }
+  document.querySelector('#resetSettings').addEventListener('click', () => {
+    Object.assign(vault.settings, vault.defaults);
+    vault.setQuality(vault.settings.quality);
+    vault.setSaveGpu(vault.settings.saveGpu);
+    refreshSettings();
+  });
+  customizeButton.addEventListener('click', () => {
+    customizePanel.hidden = !customizePanel.hidden;
+    customizeButton.setAttribute('aria-expanded', String(!customizePanel.hidden));
+  });
+  document.querySelector('#closeCustomize').addEventListener('click', () => {
+    customizePanel.hidden = true;
+    customizeButton.setAttribute('aria-expanded', 'false');
+  });
+  const updateComposer = () => {
+    const available = Boolean(aiSelector.value) && !submittingIdea;
+    gameIdea.disabled = !aiSelector.value || submittingIdea;
+    aiSelector.disabled = submittingIdea;
+    aiMenuButton.disabled = submittingIdea;
+    sendIdea.disabled = !available || !gameIdea.value.trim();
+    document.querySelector('#ideaCount').textContent = `${gameIdea.value.length} / 240`;
+    aiNameLabel.textContent = aiSelector.value || 'Choose AI';
+    aiMenuButton.setAttribute('aria-label', aiSelector.value ? `Choose AI, currently ${aiSelector.value}` : 'Choose an AI');
+    aiMenuButton.title = aiSelector.value ? `Selected AI: ${aiSelector.value}` : 'Choose an AI';
+    for (const choice of aiChoices) {
+      choice.setAttribute('aria-pressed', String(choice.dataset.aiChoice === aiSelector.value));
+    }
+    if (!submittingIdea && !generatedPrompt) {
+      composeStatus.textContent = aiSelector.value
+        ? 'Enter to send · Shift+Enter for a new line'
+        : 'Choose an AI below send · Enter to launch';
+    }
+  };
+  const closeAiMenu = () => {
+    aiMenu.hidden = true;
+    aiMenuButton.setAttribute('aria-expanded', 'false');
+  };
+  aiMenuButton.addEventListener('click', () => {
+    const opening = aiMenu.hidden;
+    aiMenu.hidden = !opening;
+    aiMenuButton.setAttribute('aria-expanded', String(opening));
+  });
+  for (const choice of aiChoices) {
+    choice.addEventListener('click', () => {
+      aiSelector.value = choice.dataset.aiChoice;
+      aiSelector.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+  document.addEventListener('pointerdown', event => {
+    if (!aiMenu.hidden && !aiMenu.contains(event.target) && !aiMenuButton.contains(event.target)) closeAiMenu();
+  });
+  aiSelector.addEventListener('change', () => {
+    promptResult.hidden = true;
+    generatedPrompt = '';
+    closeAiMenu();
+    updateComposer();
+    if (aiSelector.value) gameIdea.focus();
+  });
+  const renderIdeaText = (previousCharacters, currentCharacters, insertedStart, insertedEnd) => {
+    const suffixLength = currentCharacters.length - insertedEnd;
+    const oldMiddleEnd = previousCharacters.length - suffixLength;
+    const suffixNodes = suffixLength ? ideaTextNodes.slice(-suffixLength) : [];
+    for (const node of ideaTextNodes.slice(insertedStart, oldMiddleEnd)) node.remove();
+    const insertedNodes = [];
+    let delayIndex = 0;
+    for (const character of currentCharacters.slice(insertedStart, insertedEnd)) {
+      const letter = document.createElement('span');
+      letter.className = 'idea-character';
+      letter.textContent = character;
+      if (character !== '\n' && character !== '\r' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        letter.classList.add('idea-enter');
+        letter.style.setProperty('--letter-delay', `${Math.min(delayIndex++ * 14, 154)}ms`);
+        letter.addEventListener('animationend', () => letter.classList.remove('idea-enter'), { once: true });
+      }
+      ideaTextDisplay.insertBefore(letter, suffixNodes[0] || null);
+      insertedNodes.push(letter);
+    }
+    ideaTextNodes = [
+      ...ideaTextNodes.slice(0, insertedStart),
+      ...insertedNodes,
+      ...suffixNodes
+    ];
+    ideaTextDisplay.scrollTop = gameIdea.scrollTop;
+    ideaTextDisplay.scrollLeft = gameIdea.scrollLeft;
+  };
+  gameIdea.addEventListener('scroll', () => {
+    ideaTextDisplay.scrollTop = gameIdea.scrollTop;
+    ideaTextDisplay.scrollLeft = gameIdea.scrollLeft;
+  });
+  gameIdea.addEventListener('input', () => {
+    const previousCharacters = Array.from(previousIdea);
+    const currentCharacters = Array.from(gameIdea.value);
+    let prefix = 0;
+    while (prefix < previousCharacters.length && prefix < currentCharacters.length && previousCharacters[prefix] === currentCharacters[prefix]) prefix++;
+    let suffix = 0;
+    while (
+      suffix < previousCharacters.length - prefix &&
+      suffix < currentCharacters.length - prefix &&
+      previousCharacters[previousCharacters.length - suffix - 1] === currentCharacters[currentCharacters.length - suffix - 1]
+    ) suffix++;
+    const insertedStart = prefix;
+    const insertedEnd = currentCharacters.length - suffix;
+    renderIdeaText(previousCharacters, currentCharacters, insertedStart, insertedEnd);
+    previousIdea = gameIdea.value;
+    generatedPrompt = '';
+    updateComposer();
+    promptResult.hidden = true;
+  });
+  gameIdea.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      document.querySelector('#ideaForm').requestSubmit();
+    }
+  });
+  const aiGuidance = {
+    Claude: 'Give one focused implementation with complete file contents; do not respond with another prompt.',
+    ChatGPT: 'Use concise sections for assumptions, Studio hierarchy, complete code, setup, and tests.',
+    Gemini: 'Lead with the best minimal implementation, then provide complete code, setup, and tests.',
+    'Other AI': 'Provide one recommended implementation with complete code, setup steps, and tests.'
+  };
+  const taskRules = [
+    {
+      pattern: /\bview[\s-]?model\b|\bfirst[\s-]?person(?: arms?)?\b|\bfps arms\b/i,
+      instructions: `Build a simple first-person Roblox viewmodel, not a full weapon system.
+- Put a Viewmodel Model in ReplicatedStorage and a LocalScript at StarterPlayer/StarterPlayerScripts/ViewmodelController.client.lua.
+- Explain the required model hierarchy and PrimaryPart, then provide the complete LocalScript.
+- Clone the model locally under the player's CurrentCamera and position it relative to the camera with Model:PivotTo after the camera updates (BindToRenderStep at Camera priority + 1).
+- Keep it visual and client-only: no RemoteEvents, damage, firing, or inventory unless requested.
+- Handle a missing camera/model, character respawn, camera replacement, and clean up/unbind the old viewmodel.
+- If hiding the real character arms is needed, use LocalTransparencyModifier and restore it during cleanup.
+- Keep the requested version simple; do not add sway, recoil, aiming, or animations unless asked.`
+    },
+    {
+      pattern: /\b(inventory|backpack|item storage|hotbar)\b/i,
+      instructions: `Implement only the requested inventory feature. Define the item data shape and Explorer hierarchy. Keep inventory ownership and item grants on the server; validate every client request and replicate only the state the UI needs. Include the client UI/input path, full Luau scripts, and tests for full inventory, invalid item requests, and respawn.`
+    },
+    {
+      pattern: /\b(save|saving|datastore|data store|persist|player data)\b/i,
+      instructions: `Implement the requested persistence feature using Roblox DataStoreService appropriately. Keep data access server-side, define a versioned schema, handle failed loads/saves without overwriting good data, and cover player departure and shutdown. Provide full scripts and a Studio test plan; clearly flag any live-publishing requirements.`
+    },
+    {
+      pattern: /\b(weapon|gun|shoot|combat|damage|melee)\b/i,
+      instructions: `Implement only the requested combat mechanic. Keep input and effects responsive on the client, but validate hit, range, cooldown, and damage on the server. Do not trust client-supplied damage or targets. Give exact Explorer paths, full Luau scripts, setup steps, and tests for misses, cooldowns, and invalid requests.`
+    },
+    {
+      pattern: /\b(round|matchmaking|intermission|arena)\b/i,
+      instructions: `Implement the requested round flow as a server-owned state machine with explicit states, timers, player join/leave handling, and cleanup. Keep UI updates client-side and derived from replicated state. Provide exact Explorer paths, complete Luau code, and tests for too few players, player departure, and round completion.`
+    },
+    {
+      pattern: /\b(gui|interface|menu|hud|screen.?gui|user interface)\b/i,
+      instructions: `Implement the requested Roblox UI and connect it to working behavior. Give the ScreenGui hierarchy and full client Luau, support responsive sizing and touch-friendly controls, and keep any game-state changes validated by the server. Include empty/error states only where relevant and test at small and large viewport sizes.`
+    }
+  ];
+  const createGamePrompt = (assistant, idea) => {
+    const rule = taskRules.find(item => item.pattern.test(idea));
+    const requirements = rule ? rule.instructions : `Implement the specific feature or game described in the request. Do not turn a feature request into a generic game-design plan. If it is a broad game idea, scope it to one playable first milestone; otherwise build the requested system directly. Keep unrelated features out.`;
+    return `${aiGuidance[assistant]}
+
+Roblox Studio request:
+${idea}
+
+Implementation requirements:
+${requirements}
+
+Return the actual solution, not a rewritten prompt or a high-level plan:
+1. State only assumptions needed to make the implementation concrete.
+2. Show the exact Roblox Studio Explorer hierarchy and script paths.
+3. Provide complete, paste-ready Luau files with each file path labeled. Do not omit code behind placeholders.
+4. Give brief Studio setup steps and a focused test checklist.
+
+Respect Roblox client/server boundaries. Do not claim you changed or tested my Studio project.`;
+  };
+  document.querySelector('#ideaForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const assistant = aiSelector.value;
+    const idea = gameIdea.value.trim();
+    if (!assistant) {
+      showToast('Choose an AI before entering a request.', true);
+      aiMenu.hidden = false;
+      aiMenuButton.setAttribute('aria-expanded', 'true');
+      aiChoices[0].focus();
+      return;
+    }
+    if (!idea) {
+      showToast('Describe the Roblox feature, system, or game you want to build.', true);
+      gameIdea.focus();
+      return;
+    }
+    submittingIdea = true;
+    aiSelector.disabled = true;
+    generatedPrompt = '';
+    promptResult.hidden = true;
+    updateComposer();
+    composeStatus.textContent = `Building a request-specific prompt for ${assistant}…`;
+    await vault.animateIdea(idea);
+    generatedPrompt = createGamePrompt(assistant, idea);
+    document.querySelector('#resultTitle').textContent = `Your ${assistant} implementation prompt is ready`;
+    document.querySelector('#resultLabel').textContent = `Copy into ${assistant} for an answer · this page does not call an AI service`;
+    resultPrompt.textContent = generatedPrompt;
+    promptResult.hidden = false;
+    submittingIdea = false;
+    composeStatus.textContent = `Specific prompt ready for ${assistant} · edit your request to try another`;
+    updateComposer();
+  });
+  document.querySelector('#copyResult').addEventListener('click', () => {
+    if (generatedPrompt) copyText(generatedPrompt);
+  });
+  document.querySelector('#downloadResult').addEventListener('click', () => {
+    if (generatedPrompt) downloadText('vsk-roblox-game-prompt.txt', generatedPrompt, 'text/plain;charset=utf-8');
+  });
+  document.querySelector('#closeResult').addEventListener('click', () => { promptResult.hidden = true; });
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented) return;
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || target instanceof HTMLButtonElement) {
+      if (event.key === 'Escape') target.blur();
+      else return;
+    }
+    if (event.key === '/') {
+      event.preventDefault();
+      if (aiSelector.value) gameIdea.focus();
+      else {
+        aiMenu.hidden = false;
+        aiMenuButton.setAttribute('aria-expanded', 'true');
+        aiChoices[0].focus();
+      }
+    } else if (event.key.toLowerCase() === 'f') vault.toggleFocus();
+    else if (event.key.toLowerCase() === 'r') vault.resetView();
+    else if (event.key === 'Escape') {
+      if (!aiMenu.hidden) {
+        closeAiMenu();
+        aiMenuButton.focus();
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      openResource(null);
+      customizePanel.hidden = true;
+      customizeButton.setAttribute('aria-expanded', 'false');
+      promptResult.hidden = true;
+    }
+  });
+  updateComposer();
+  refreshSettings();
+}
+
+function setupVaultTabs(vault) {
+  const builtins = [
+    { id: 'vault', name: 'VSK Vault', folder: '', builtin: true },
+    ...vault.folders.map((folder, index) => ({ id: `galaxy-${index}`, name: folder.name, folder: folder.name, builtin: true }))
+  ];
+  const storageKey = 'vsk-vault-views-v1';
+  const panel = document.querySelector('#viewsPanel');
+  const toggle = document.querySelector('#viewsToggle');
+  const list = document.querySelector('#viewList');
+  const form = document.querySelector('#viewForm');
+  const nameInput = document.querySelector('#viewNameInput');
+  const folderSelect = document.querySelector('#viewFolderSelect');
+  const formError = document.querySelector('#viewFormError');
+  const storageMessage = document.querySelector('#storageMessage');
+  const stats = document.querySelector('#vaultStats');
+  let views = builtins.map(view => ({ ...view }));
+  let activeId = 'vault';
+
+  folderSelect.replaceChildren(new Option('All galaxies', ''));
+  for (const folder of vault.folders) folderSelect.add(new Option(folder.name, folder.name));
+  const showStorageMessage = message => {
+    storageMessage.textContent = message;
+    storageMessage.hidden = !message;
+  };
+  const save = () => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ views, activeId }));
+      showStorageMessage('');
+    } catch (error) {
+      showStorageMessage(`Could not save views (${error.name}). They will last for this visit.`);
+    }
+  };
+  const load = () => {
+    let stored;
+    try {
+      stored = localStorage.getItem(storageKey);
+    } catch (error) {
+      showStorageMessage(`Could not load saved views (${error.name}). Default views are available.`);
+      return;
+    }
+    if (!stored) return;
+    try {
+      const saved = JSON.parse(stored);
+      if (!Array.isArray(saved.views)) throw new Error('Saved view list is not valid.');
+      const allowedFolders = new Set(vault.folders.map(folder => folder.name));
+      const custom = saved.views.filter(view => view && view.builtin !== true);
+      const names = new Set(builtins.map(view => view.name.toLowerCase()));
+      const ids = new Set(builtins.map(view => view.id));
+      for (const view of custom) {
+        if (typeof view.id !== 'string' || typeof view.name !== 'string' || typeof view.folder !== 'string' ||
+          !view.name.trim() || view.name.length > 28 || (view.folder && !allowedFolders.has(view.folder)) ||
+          ids.has(view.id) || names.has(view.name.trim().toLowerCase())) {
+          throw new Error('Saved views contain invalid or duplicate entries.');
+        }
+        ids.add(view.id);
+        names.add(view.name.trim().toLowerCase());
+      }
+      views = [...builtins.map(view => ({ ...view })), ...custom.map(view => ({
+        id: view.id, name: view.name.trim(), folder: view.folder, builtin: false
+      }))];
+      if (views.some(view => view.id === saved.activeId)) activeId = saved.activeId;
+    } catch (error) {
+      views = builtins.map(view => ({ ...view }));
+      activeId = 'vault';
+      showStorageMessage(`Could not restore saved views (${error.message}). Default views are available.`);
+    }
+  };
+  const activeView = () => views.find(view => view.id === activeId) || views[0];
+  const applyView = () => {
+    const view = activeView();
+    activeId = view.id;
+    vault.setActiveFolder(view.folder);
+    const folder = vault.folders.find(item => item.name === view.folder);
+    stats.textContent = folder
+      ? `${folder.name} · ${folder.count} resources · ${vault.linkCount} links`
+      : `${vault.resourceCount} resources · ${vault.folders.length} galaxies · ${vault.linkCount} links`;
+    list.replaceChildren();
+    for (const item of views) {
+      const row = document.createElement('div');
+      row.className = 'view-item';
+      row.setAttribute('role', 'listitem');
+      const select = document.createElement('button');
+      select.type = 'button';
+      select.className = 'view-select';
+      select.setAttribute('aria-pressed', String(item.id === activeId));
+      const dot = document.createElement('span');
+      dot.className = 'view-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      const copy = document.createElement('span');
+      copy.className = 'view-copy';
+      const title = document.createElement('strong');
+      title.textContent = item.name;
+      const subtitle = document.createElement('small');
+      subtitle.textContent = item.folder || 'All galaxies';
+      copy.append(title, subtitle);
+      select.append(dot, copy);
+      select.addEventListener('click', () => { activeId = item.id; applyView(); save(); });
+      row.appendChild(select);
+      if (!item.builtin) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'view-remove';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', `Remove ${item.name} view`);
+        remove.addEventListener('click', () => {
+          views = views.filter(viewItem => viewItem.id !== item.id);
+          if (activeId === item.id) activeId = 'vault';
+          applyView();
+          save();
+        });
+        row.appendChild(remove);
+      }
+      list.appendChild(row);
+    }
+  };
+  const setPanelOpen = open => {
+    panel.hidden = !open;
+    toggle.setAttribute('aria-pressed', String(open));
+    toggle.setAttribute('aria-label', open ? 'Hide Vault views' : 'Show Vault views');
+  };
+  const showForm = () => {
+    form.hidden = false;
+    formError.hidden = true;
+    formError.textContent = '';
+    nameInput.focus();
+  };
+
+  load();
+  setPanelOpen(window.innerWidth > 720);
+  applyView();
+  toggle.addEventListener('click', () => setPanelOpen(panel.hidden));
+  document.querySelector('#closeViews').addEventListener('click', () => setPanelOpen(false));
+  document.querySelector('#addViewButton').addEventListener('click', showForm);
+  document.querySelector('#newViewShortcut').addEventListener('click', () => { setPanelOpen(true); showForm(); });
+  document.querySelector('#cancelView').addEventListener('click', () => {
+    form.hidden = true;
+    formError.hidden = true;
+    nameInput.value = '';
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = nameInput.value.trim(), folder = folderSelect.value;
+    if (!name) {
+      formError.textContent = 'Enter a name for this view.';
+      formError.hidden = false;
+      nameInput.focus();
+      return;
+    }
+    if (views.some(view => view.name.toLowerCase() === name.toLowerCase())) {
+      formError.textContent = 'A view with that name already exists.';
+      formError.hidden = false;
+      nameInput.focus();
+      return;
+    }
+    views.push({ id: `custom-${Date.now().toString(36)}`, name, folder, builtin: false });
+    activeId = views[views.length - 1].id;
+    form.hidden = true;
+    nameInput.value = '';
+    applyView();
+    save();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !panel.hidden) setPanelOpen(false);
+  });
+}
