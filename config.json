@@ -1,0 +1,125 @@
+window.CONFIG = {
+  "vskVaultEnabled": true,
+  "site": {
+    "title": "Ervsk \u2014 Developer & Reverse Engineer",
+    "footer": "Built by Ervsk"
+  },
+  "loader": {
+    "enabled": true,
+    "text": "Ervsk",
+    "minDurationMs": 2200
+  },
+  "profile": {
+    "name": "Ervsk",
+    "tagline": "15 y/o developer & reverse engineer",
+    "bio": "I'm a full stack developer, i build websites, backend services, apps, and much more. I also own VSK Vault, a tool to help you make your own roblox game fast and free. Get Skills, Prompts & Assets to start your development journey.",
+    "highlight": "reverse engineer",
+    "currentlyWorkingOn": [
+      "alea"
+    ]
+  },
+  "nav": [
+    {
+      "label": "Projects",
+      "target": "#projects"
+    },
+    {
+      "label": "Activity",
+      "target": "#activity"
+    },
+    {
+      "label": "VSK Vault",
+      "target": "vault.html",
+      "newTab": true
+    }
+  ],
+  "stack": [
+    {
+      "title": "Systems",
+      "icons": [
+        "assembly",
+        "c",
+        "cplusplus",
+        "go",
+        "droplet"
+      ]
+    },
+    {
+      "title": "Backend",
+      "icons": [
+        "typescript",
+        "javascript",
+        "postgresql",
+        "mongodb",
+        "bun",
+        "nodejs"
+      ]
+    },
+    {
+      "title": "Frontend",
+      "icons": [
+        "react",
+        "nextjs",
+        "vite",
+        "tailwindcss"
+      ]
+    }
+  ],
+  "projectsPreview": 3,
+  "projects": [
+    {
+      "id": "alea",
+      "enabled": true,
+      "name": "Alea",
+      "description": "A powerful anti-cheat built in c##.",
+      "image": "assets/alea.png",
+      "readMore": "#",
+      "visit": "#",
+      "languages": {
+        "c": false,
+        "cplusplus": false,
+        "csharp": true,
+        "go": false,
+        "rust": false,
+        "python": false,
+        "typescript": true,
+        "javascript": false,
+        "bun": true,
+        "nodejs": false,
+        "postgresql": true,
+        "mongodb": false,
+        "react": false,
+        "nextjs": true,
+        "vite": true,
+        "tailwindcss": false
+      }
+    },
+    {
+      "id": "fsfps",
+      "enabled": false,
+      "name": "Food Fight",
+      "description": "A fast-paced food-fighting FPS with Alea Anti-Cheat. Coming to Steam and fully open-source.",
+      "image": "assets/foodfight.png",
+      "readMore": "#",
+      "visit": "#",
+      "languages": {
+        "c": false,
+        "cplusplus": false,
+        "csharp": false,
+        "go": false,
+        "rust": false,
+        "python": false,
+        "typescript": false,
+        "javascript": true,
+        "bun": false,
+        "nodejs": true,
+        "postgresql": false,
+        "mongodb": false,
+        "react": false,
+        "nextjs": false,
+        "vite": false,
+        "tailwindcss": false
+      }
+    }
+  ]
+};
