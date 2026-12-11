@@ -1,5 +1,5 @@
 {
-  "vskVaultEnabled": false,
+  "vskVaultEnabled": true,
   "site": {
     "title": "ervsk",
     "footer": "Built by Ervsk"
