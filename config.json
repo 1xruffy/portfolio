@@ -99,7 +99,7 @@
       "id": "memocord",
       "enabled": true,
       "name": "Memocord",
-      "description": "A better alternative to Discord, built with a focus on improving the communication experience. I've contributed to MemoCord's development, helping bring its vision to life.",
+      "description": "A better alternative to Discord, built in rust for best preformance and less hard on your pc.",
       "image": "assets/memocord.png",
       "readMore": "#",
       "visit": "#",
