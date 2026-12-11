@@ -1,7 +1,7 @@
 {
-  "vskVaultEnabled": true,
+  "vskVaultEnabled": false,
   "site": {
-    "title": "Ervsk — Developer & Reverse Engineer",
+    "title": "ervsk",
     "footer": "Built by Ervsk"
   },
   "loader": {
